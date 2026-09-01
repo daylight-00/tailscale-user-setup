@@ -212,7 +212,13 @@ instead of relying on the system `ping` command for a tailnet destination from t
 
 Because there is no TUN interface, ordinary host applications do not automatically route outbound traffic to tailnet destinations through Tailscale.
 
-Applications that need outbound tailnet access can use a SOCKS5 or HTTP proxy exposed by the userspace network stack. See [Configure a SOCKS5 proxy](install.md#configure-a-socks5-proxy).
+Applications that need outbound tailnet access can use the proxy interfaces exposed by Tailscale's userspace networking mode. This project documents a SOCKS5 configuration; Tailscale also supports an outbound HTTP proxy. See [Configure a SOCKS5 proxy](install.md#configure-a-socks5-proxy).
+
+### Incoming TCP connections are proxied locally
+
+In userspace networking mode, ordinary incoming TCP connections to the node's Tailscale addresses are handled by Tailscale's netstack and forwarded to the same port on localhost.
+
+This differs from kernel networking: the local application receives a locally proxied connection rather than a kernel-routed connection directly from the remote peer's Tailscale address. The socket peer address therefore does not identify the originating tailnet peer. Applications that need the peer's Tailscale identity should use Tailscale's LocalAPI identity lookups where appropriate rather than relying on the local socket peer address.
 
 ### Userspace routing has different network semantics
 
