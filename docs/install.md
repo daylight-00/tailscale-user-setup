@@ -42,7 +42,7 @@ Set `TAILSCALE_VERSION` to install a specific upstream Tailscale version:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh \
-  | TAILSCALE_VERSION=1.102.2 sh
+  | TAILSCALE_VERSION=1.102.3 sh
 ```
 
 The version selects the official Tailscale binary payload only. Tailscale User Setup does not maintain a separate versioned installation tree.
@@ -172,7 +172,7 @@ Applications that support SOCKS5 can then use `localhost:1055`. For example:
 ALL_PROXY=socks5://localhost:1055/ command
 ```
 
-For more information, refer to [Userspace networking mode](https://tailscale.com/docs/concepts/userspace-networking).
+Tailscale also supports an outbound HTTP proxy in userspace networking mode. This guide keeps the concrete proxy example to SOCKS5; refer to [Userspace networking mode](https://tailscale.com/docs/concepts/userspace-networking) for the upstream proxy options.
 
 ## Manual installation
 
@@ -185,7 +185,7 @@ Choose a Tailscale version and architecture from the [Tailscale Packages](https:
 For example:
 
 ```sh
-VERSION=1.102.2
+VERSION=1.102.3
 ARCH=amd64
 curl -fLO "https://pkgs.tailscale.com/stable/tailscale_${VERSION}_${ARCH}.tgz"
 curl -fLO "https://pkgs.tailscale.com/stable/tailscale_${VERSION}_${ARCH}.tgz.sha256"
@@ -217,10 +217,14 @@ chmod 0700 "$HOME/.local/state/tailscale"
 Keep the upstream binaries unmodified under the application data directory:
 
 ```sh
-install -m 0755 "tailscale_${VERSION}_${ARCH}/tailscale" \
+cp "tailscale_${VERSION}_${ARCH}/tailscale" \
   "$HOME/.local/share/tailscale/tailscale"
 
-install -m 0755 "tailscale_${VERSION}_${ARCH}/tailscaled" \
+cp "tailscale_${VERSION}_${ARCH}/tailscaled" \
+  "$HOME/.local/share/tailscale/tailscaled"
+
+chmod 0755 \
+  "$HOME/.local/share/tailscale/tailscale" \
   "$HOME/.local/share/tailscale/tailscaled"
 ```
 

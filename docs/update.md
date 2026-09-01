@@ -26,7 +26,7 @@ Set `TAILSCALE_VERSION` to select an upstream Tailscale version explicitly:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh \
-  | TAILSCALE_VERSION=1.102.2 sh
+  | TAILSCALE_VERSION=1.102.3 sh
 ```
 
 The same mechanism can be used to install an older version if you need to roll back the Tailscale binary payload.

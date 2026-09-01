@@ -63,7 +63,7 @@ Tailscale User Setup requires:
 
 Tailscale User Setup is complete within user scope, but user scope does not provide the same networking integration as a privileged system installation.
 
-In particular, userspace networking does not create a Tailscale interface in the Linux kernel, so ordinary host applications are not transparently routed to tailnet destinations. Applications that need outbound tailnet access can use the userspace SOCKS5 or HTTP proxy where appropriate.
+In particular, userspace networking does not create a Tailscale interface in the Linux kernel, so ordinary host applications are not transparently routed to tailnet destinations. Applications that need outbound tailnet access can use Tailscale's userspace proxy interfaces. This project documents a SOCKS5 configuration; Tailscale also supports an outbound HTTP proxy.
 
 These differences follow from the user scope rather than from omitted setup components. See [Differences from a system setup](docs/user-setup.md#differences-from-a-system-setup) for details.
 

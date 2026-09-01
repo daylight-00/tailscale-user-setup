@@ -3,7 +3,7 @@
 #
 # Environment variables:
 #   TRACK=stable|unstable           Tailscale release track (default: stable)
-#   TAILSCALE_VERSION=1.102.2       Pin the upstream Tailscale version
+#   TAILSCALE_VERSION=1.102.3       Pin the upstream Tailscale version
 
 set -eu
 
@@ -254,7 +254,7 @@ Environment variables:
   TRACK=stable|unstable
       Tailscale release track. Default: stable.
 
-  TAILSCALE_VERSION=1.102.2
+  TAILSCALE_VERSION=1.102.3
       Install a specific Tailscale version instead of the latest release.
 USAGE
 }
