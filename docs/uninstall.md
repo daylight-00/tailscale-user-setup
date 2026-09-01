@@ -21,11 +21,7 @@ rm -f \
   "$HOME/.config/systemd/user/tailscaled.service" \
   "$HOME/.config/systemd/user/tailscale-wait-online.service" \
   "$HOME/.config/systemd/user/tailscale-online.target"
-
-systemctl --user daemon-reload
 ```
-
-In a shared-home setup, reload each active participating user manager after removing the shared units.
 
 If you configured a shared home directory, also remove its drop-in after all participating hosts are stopped:
 
@@ -33,6 +29,14 @@ If you configured a shared home directory, also remove its drop-in after all par
 rm -f "$HOME/.config/systemd/user/tailscaled.service.d/shared-home.conf"
 rmdir "$HOME/.config/systemd/user/tailscaled.service.d" 2>/dev/null || true
 ```
+
+Reload the user manager after the unit files and any shared-home drop-in have been removed:
+
+```sh
+systemctl --user daemon-reload
+```
+
+In a shared-home setup, run this command on each active participating host.
 
 ## Remove the commands and Tailscale binaries
 
