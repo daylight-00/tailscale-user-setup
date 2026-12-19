@@ -12,7 +12,7 @@ Run the installer again:
 curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh | sh
 ```
 
-The installer resolves the latest Tailscale version from the stable Tailscale package track, verifies the official static binary archive, updates the managed setup files, and restarts the user daemon.
+The installer verifies the stable binary archive and stages the setup files before replacing any installed files. If a download fails, the existing installation stays in place. After a successful update, the installer restarts the user daemon.
 
 Check the installed Tailscale version:
 

@@ -21,9 +21,13 @@ jobs:
         run: |
           sh -n install.sh
           sh -n bin/tailscale
+          sh -n tests/install.sh
 
       - name: Run ShellCheck
-        run: shellcheck -s sh install.sh bin/tailscale
+        run: shellcheck -s sh install.sh bin/tailscale tests/install.sh
+
+      - name: Test installs and interrupted updates
+        run: sh tests/install.sh
 
       - name: Verify systemd units
         run: |

@@ -118,21 +118,26 @@ find_local_repo() {
     esac
 }
 
-project_file() {
+stage_project_file() {
+    source_path=$1
+    staged="$TMP_DIR/setup/$source_path"
+    mkdir -p "$(dirname "$staged")"
+
+    if [ -n "$LOCAL_REPO" ]; then
+        cp "$LOCAL_REPO/$source_path" "$staged"
+    else
+        fetch "$RAW_BASE/$source_path" "$staged" ||
+            die "failed to download $source_path from $REPO"
+    fi
+    [ -s "$staged" ] || die "empty setup file: $source_path"
+}
+
+install_project_file() {
     source_path=$1
     destination=$2
     mode=$3
     temp="$destination.tmp.$$"
-
-    mkdir -p "$(dirname "$destination")"
-
-    if [ -n "$LOCAL_REPO" ]; then
-        cp "$LOCAL_REPO/$source_path" "$temp"
-    else
-        fetch "$RAW_BASE/$source_path" "$temp" ||
-            die "failed to download $source_path from $REPO"
-    fi
-
+    cp "$TMP_DIR/setup/$source_path" "$temp"
     chmod "$mode" "$temp"
     mv "$temp" "$destination"
 }
@@ -196,22 +201,25 @@ install_binaries() {
     STAGE_DIR=""
 }
 
+setup_files() {
+    # Use the same file list for staging and installation.
+    "$1" bin/tailscale "$BIN_DIR/tailscale" 0755
+    if [ ! -e "$DEFAULTS_FILE" ]; then
+        "$1" systemd/tailscaled.defaults "$DEFAULTS_FILE" 0644
+    fi
+    "$1" systemd/tailscaled.service "$UNIT_DIR/tailscaled.service" 0644
+    "$1" systemd/tailscale-wait-online.service "$UNIT_DIR/tailscale-wait-online.service" 0644
+    "$1" systemd/tailscale-online.target "$UNIT_DIR/tailscale-online.target" 0644
+}
+
 install_setup_files() {
     mkdir -p "$BIN_DIR" "$STATE_DIR" "$CONFIG_DIR" "$UNIT_DIR"
     chmod 0700 "$STATE_DIR"
-
-    project_file bin/tailscale "$BIN_DIR/tailscale" 0755
-    ln -sfn ../share/tailscale/tailscaled "$BIN_DIR/tailscaled"
-
     if [ -e "$DEFAULTS_FILE" ]; then
         say "Preserving existing $DEFAULTS_FILE"
-    else
-        project_file systemd/tailscaled.defaults "$DEFAULTS_FILE" 0644
     fi
-
-    project_file systemd/tailscaled.service "$UNIT_DIR/tailscaled.service" 0644
-    project_file systemd/tailscale-wait-online.service "$UNIT_DIR/tailscale-wait-online.service" 0644
-    project_file systemd/tailscale-online.target "$UNIT_DIR/tailscale-online.target" 0644
+    setup_files install_project_file
+    ln -sfn ../share/tailscale/tailscaled "$BIN_DIR/tailscaled"
 }
 
 check_path() {
@@ -306,6 +314,8 @@ main() {
 
     resolve_version
     download_tailscale
+    # A failed setup download must leave the running installation intact.
+    setup_files stage_project_file
     install_binaries
     install_setup_files
 
