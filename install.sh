@@ -246,8 +246,9 @@ install_binaries() {
     [ -f "$extract_dir/tailscale" ] || die "archive does not contain tailscale"
     [ -f "$extract_dir/tailscaled" ] || die "archive does not contain tailscaled"
 
-    [ ! -L "$extract_dir/tailscale" ] && [ ! -L "$extract_dir/tailscaled" ] ||
+    if [ -L "$extract_dir/tailscale" ] || [ -L "$extract_dir/tailscaled" ]; then
         die "expected regular binaries in the archive"
+    fi
     prepare_directories
     STAGE_DIR=$(mktemp -d "$DATA_DIR/.install.XXXXXXXXXX")
 
