@@ -18,6 +18,12 @@ You need:
 
 Tailscale User Setup stores the node identity under your home directory. The default state directory must be used by only one host at a time. For controlled environments where the home directory is shared across hosts, see [Use a shared home directory](#use-a-shared-home-directory).
 
+Use consistent absolute XDG paths in your shell and systemd user manager. The installer checks which unit systemd loads before restarting the daemon. A custom `XDG_STATE_HOME` is recorded in the unit at install time. See the [path table](user-setup.md#xdg-aligned-paths) and [migration notes](update.md#changing-xdg-paths).
+
+Use trusted installation paths. Anyone able to replace entries in a parent directory may also replace your binaries or service files. The installer leaves existing directory permissions alone except for the node state directory, which it sets to `0700`. It rejects a symlink at that directory. New Tailscale directories use mode `0700` and a new defaults file uses `0600`. Keep credentials out of `FLAGS`, which appears on the daemon command line.
+
+**Shared systems:** Userspace networking can forward incoming TCP connections allowed by your tailnet policy to services on the host loopback interface, including other users' services. Restrict access before connecting the node. See [incoming connections](user-setup.md#incoming-tcp-connections-are-proxied-locally).
+
 ## Install with the script
 
 Run the installer as your normal user. Do not use `sudo`.
@@ -102,20 +108,23 @@ This setting affects the lifetime of your entire systemd user manager, not only 
 
 Controlled multi-host environments such as HPC systems can keep the installed binaries and configuration in a shared home directory while giving each host its own Tailscale state.
 
+Host-specific subdirectories prevent overlapping state writes. Other hosts with access to the same account can still read the node keys. Use local state storage when those hosts have different trust levels.
+
 Each participating host must have a unique, stable hostname and must be able to use the same installed binaries and configuration.
 
-Create a systemd drop-in before running the installer on a shared home:
+Create a systemd drop-in before running the installer on a shared home. The example uses the default state path. For a custom state home, replace both instances of `%h/.local/state` with its absolute path before starting the service. Keep the `/%H` suffix. The installer preserves this file on updates.
 
 ```sh
-mkdir -p "$HOME/.config/systemd/user/tailscaled.service.d"
-cat > "$HOME/.config/systemd/user/tailscaled.service.d/shared-home.conf" <<'EOF'
+umask 077
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/tailscaled.service.d"
+cat > "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/tailscaled.service.d/shared-home.conf" <<'EOF'
 [Service]
-Environment=TS_LOGS_DIR=%h/.local/state/tailscale/%H
+Environment="TS_LOGS_DIR=%h/.local/state/tailscale/%H"
 
 ExecStart=
-ExecStart=%h/.local/share/tailscale/tailscaled \
+ExecStart=%h/.local/bin/tailscaled \
     --tun=userspace-networking \
-    --statedir=%h/.local/state/tailscale/%H \
+    "--statedir=%h/.local/state/tailscale/%H" \
     --socket=%t/tailscale/tailscaled.sock \
     --port=${PORT} \
     $FLAGS
@@ -125,10 +134,11 @@ EOF
 Create the state directory for the current host:
 
 ```sh
-mkdir -p "$HOME/.local/state/tailscale/$(hostname)"
+umask 077
+mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/tailscale/$(hostname)"
 chmod 0700 \
-  "$HOME/.local/state/tailscale" \
-  "$HOME/.local/state/tailscale/$(hostname)"
+  "${XDG_STATE_HOME:-$HOME/.local/state}/tailscale" \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/tailscale/$(hostname)"
 ```
 
 Repeat these commands on each participating host before starting its user service.
@@ -146,12 +156,14 @@ The installer manages the base `tailscaled.service` file but leaves service drop
 
 ## Configure a SOCKS5 proxy
 
+**Disabled by default.** Other users in the same network namespace can use a TCP proxy on localhost with this node’s tailnet access. Keep it disabled on untrusted shared systems unless you isolate the listener.
+
 Userspace networking does not create a kernel TUN interface, so ordinary applications do not automatically send outbound tailnet traffic through Tailscale. You can expose the userspace network stack as a SOCKS5 proxy when an application needs outbound access to the tailnet.
 
 Edit:
 
 ```text
-~/.config/tailscale/tailscaled.defaults
+${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults
 ```
 
 Set `FLAGS`:
@@ -176,7 +188,7 @@ Tailscale also supports an outbound HTTP proxy in userspace networking mode. Thi
 
 ## Manual installation
 
-The install script is a convenience wrapper around the setup described below. You can reproduce the complete user setup manually.
+Use these steps for a fresh installation with trusted, user-owned paths and absolute or unset XDG variables. Check for symlinks and group or other write access first. These commands omit the installer’s safety checks.
 
 ### 1. Download the Tailscale static binaries
 
@@ -202,14 +214,15 @@ tailscale_${VERSION}_${ARCH}/
 ### 2. Create the user directories
 
 ```sh
+umask 077
 mkdir -p \
   "$HOME/.local/bin" \
-  "$HOME/.local/share/tailscale" \
-  "$HOME/.local/state/tailscale" \
-  "$HOME/.config/tailscale" \
-  "$HOME/.config/systemd/user"
+  "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale" \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/tailscale" \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale" \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 
-chmod 0700 "$HOME/.local/state/tailscale"
+chmod 0700 "${XDG_STATE_HOME:-$HOME/.local/state}/tailscale"
 ```
 
 ### 3. Install the Tailscale binaries
@@ -218,20 +231,20 @@ Keep the upstream binaries unmodified under the application data directory:
 
 ```sh
 cp "tailscale_${VERSION}_${ARCH}/tailscale" \
-  "$HOME/.local/share/tailscale/tailscale"
+  "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale/tailscale"
 
 cp "tailscale_${VERSION}_${ARCH}/tailscaled" \
-  "$HOME/.local/share/tailscale/tailscaled"
+  "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale/tailscaled"
 
 chmod 0755 \
-  "$HOME/.local/share/tailscale/tailscale" \
-  "$HOME/.local/share/tailscale/tailscaled"
+  "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale/tailscale" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale/tailscaled"
 ```
 
 Expose `tailscaled` as a normal user command:
 
 ```sh
-ln -sfn ../share/tailscale/tailscaled "$HOME/.local/bin/tailscaled"
+ln -sfT "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale/tailscaled" "$HOME/.local/bin/tailscaled"
 ```
 
 ### 4. Install the Tailscale CLI wrapper
@@ -250,7 +263,8 @@ chmod 0755 "$HOME/.local/bin/tailscale"
 ```sh
 curl -fsSL \
   https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/systemd/tailscaled.defaults \
-  -o "$HOME/.config/tailscale/tailscaled.defaults"
+  -o "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults"
+chmod 0600 "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults"
 ```
 
 The default configuration listens for Tailscale UDP traffic on port `41641` and leaves additional `tailscaled` flags empty.
@@ -265,9 +279,11 @@ for file in \
 do
   curl -fsSL \
     "https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/systemd/$file" \
-    -o "$HOME/.config/systemd/user/$file"
+    -o "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$file"
 done
 ```
+
+For a custom `XDG_STATE_HOME`, edit the installed `tailscaled.service` before starting it. Replace `%h/.local/state` in both `TS_LOGS_DIR` and `--statedir` with the absolute state home. Use the installer for paths requiring systemd escaping.
 
 Reload the user manager and start Tailscale:
 

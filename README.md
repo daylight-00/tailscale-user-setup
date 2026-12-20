@@ -8,6 +8,8 @@ The project defines the setup. The installer is a convenience that automates the
 
 ## Install
 
+For custom XDG paths or a shared host, read the [installation requirements and network caveats](docs/install.md#before-you-begin) first.
+
 Run the installer as your normal user. Do not use `sudo`.
 
 ```sh

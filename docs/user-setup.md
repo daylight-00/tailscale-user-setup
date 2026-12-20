@@ -25,7 +25,7 @@ The setup is complete in the sense that each installation responsibility has a u
 
 ## Filesystem layout
 
-The installed layout is:
+The default layout is:
 
 ```text
 ~/.local/
@@ -64,20 +64,24 @@ On a typical systemd Linux session, this resolves to:
 
 ### XDG-aligned paths
 
-The setup uses the conventional default locations associated with the XDG base directory model:
+The installer uses the [XDG base directory defaults](https://specifications.freedesktop.org/basedir/latest/) for unset, empty or relative data, state and configuration variables. Set absolute paths in your login environment before installing.
 
-- `~/.config` for configuration
-- `~/.local/state` for persistent state
-- `~/.local/bin` for user commands
-- the per-user runtime directory for transient runtime objects
+| Base | Default | Contents |
+| --- | --- | --- |
+| `XDG_CONFIG_HOME` | `~/.config` | `tailscale/tailscaled.defaults` and `systemd/user/` |
+| `XDG_DATA_HOME` | `~/.local/share` | `tailscale/` with both upstream executables |
+| `XDG_STATE_HOME` | `~/.local/state` | `tailscale/` with node identity and log policy |
+| `XDG_RUNTIME_DIR` | usually `/run/user/$UID` | `tailscale/tailscaled.sock` |
 
-The paths are intentionally fixed to their conventional home-relative defaults rather than following custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, or `XDG_STATE_HOME` values. This keeps the systemd units and command layout consistent across supported systemd versions.
+Commands stay in `~/.local/bin`. The daemon command links to the installed binary. The CLI wrapper selects the binary under the current data home and checks that the runtime directory is absolute, owned by the caller and mode `0700`. It falls back to `/run/user/$UID` only when the variable is unset or empty.
 
-The upstream Tailscale binary payload is stored in `~/.local/share/tailscale`, while the public command names are exposed from `~/.local/bin`. Storing executable payloads under `~/.local/share` is not the traditional role of the XDG data directory, so this project describes the layout as **XDG-aligned**, not strictly XDG-compliant.
+The unit uses [systemd user specifiers](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#Specifiers) `%E` for configuration and `%t` for runtime. The default state path is `%h/.local/state/tailscale` because older user managers resolve `%S` to the configuration directory. For a custom state home the installer writes the absolute path into the installed unit. See [installation requirements](install.md#before-you-begin) before changing paths.
+
+The layout is XDG-aligned. Keeping executable payloads under the data home is a project convention. Hosts sharing these files must support the same architecture.
 
 ## Tailscale binaries
 
-The files under:
+With the default data home, the files under:
 
 ```text
 ~/.local/share/tailscale/
@@ -122,14 +126,14 @@ The service starts the official daemon with:
 It also reads:
 
 ```text
-~/.config/tailscale/tailscaled.defaults
+%E/tailscale/tailscaled.defaults
 ```
 
 for the UDP listen port and additional daemon flags.
 
 The service sets `TS_LOGS_DIR` to the same user state directory so Tailscale daemon state and local log-policy files stay under the persistent state location rather than the application payload directory.
 
-The runtime directory is created by systemd for the user service and is removed with the user runtime environment. Persistent node state remains under `~/.local/state/tailscale`.
+The runtime directory is created by systemd for the user service and is removed with the user runtime environment. The service requests a private runtime subdirectory (`0700`), sets `UMask=0077` and uses `NoNewPrivileges=yes`. Processes running as the same user can still access the node.
 
 The service uses `Type=notify`, `Restart=on-failure`, and `WantedBy=default.target`, mirroring the relevant lifecycle behavior of a normal long-running Tailscale service within the user manager.
 
@@ -218,6 +222,8 @@ Applications that need outbound tailnet access can use the proxy interfaces expo
 
 In userspace networking mode, ordinary incoming TCP connections to the node's Tailscale addresses are handled by Tailscale's netstack and forwarded to the same port on localhost.
 
+On a shared host, a permitted tailnet peer may therefore reach a loopback service owned by another user. Restrict incoming access with tailnet policy and require application authentication.
+
 This differs from kernel networking: the local application receives a locally proxied connection rather than a kernel-routed connection directly from the remote peer's Tailscale address. The socket peer address therefore does not identify the originating tailnet peer. Applications that need the peer's Tailscale identity should use Tailscale's LocalAPI identity lookups where appropriate rather than relying on the local socket peer address.
 
 ### Userspace routing has different network semantics
@@ -248,7 +254,7 @@ Tailscale User Setup keeps the integration deliberately small:
 
 - use official Tailscale binaries without modification
 - keep the complete setup inside the user's filesystem and user service manager
-- use canonical, XDG-aligned home-relative paths
+- honor XDG base directories and their conventional defaults
 - use the upstream userspace networking backend rather than a custom network implementation
 - preserve the normal `tailscale` and `tailscaled` command names
 - preserve upstream systemd readiness concepts where they apply to the user manager

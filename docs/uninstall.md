@@ -4,6 +4,8 @@ You can remove the Tailscale User Setup files without deleting the local Tailsca
 
 In a shared-home setup, the installed binaries, configuration, and systemd units are shared by the participating hosts. Stop and disable the user service on each host before removing the shared installation; deleting those shared files removes the installation for every host using that home directory.
 
+Use the same absolute XDG paths as the installation. If you used the defaults, leave those variables unset. Check the paths before removing any files.
+
 ## Stop and disable Tailscale
 
 Stop the per-user daemon and disable it from the systemd user manager:
@@ -18,16 +20,16 @@ For a shared-home setup, run this command on each participating host before cont
 
 ```sh
 rm -f \
-  "$HOME/.config/systemd/user/tailscaled.service" \
-  "$HOME/.config/systemd/user/tailscale-wait-online.service" \
-  "$HOME/.config/systemd/user/tailscale-online.target"
+  "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/tailscaled.service" \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/tailscale-wait-online.service" \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/tailscale-online.target"
 ```
 
 If you configured a shared home directory, also remove its drop-in after all participating hosts are stopped:
 
 ```sh
-rm -f "$HOME/.config/systemd/user/tailscaled.service.d/shared-home.conf"
-rmdir "$HOME/.config/systemd/user/tailscaled.service.d" 2>/dev/null || true
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/tailscaled.service.d/shared-home.conf"
+rmdir "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/tailscaled.service.d" 2>/dev/null || true
 ```
 
 Reload the user manager after the unit files and any shared-home drop-in have been removed:
@@ -44,10 +46,10 @@ In a shared-home setup, run this command on each active participating host.
 rm -f \
   "$HOME/.local/bin/tailscale" \
   "$HOME/.local/bin/tailscaled" \
-  "$HOME/.local/share/tailscale/tailscale" \
-  "$HOME/.local/share/tailscale/tailscaled"
+  "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale/tailscale" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale/tailscaled"
 
-rmdir "$HOME/.local/share/tailscale" 2>/dev/null || true
+rmdir "${XDG_DATA_HOME:-$HOME/.local/share}/tailscale" 2>/dev/null || true
 ```
 
 This removes the installed software but leaves the user configuration and Tailscale state in place.
@@ -57,8 +59,8 @@ This removes the installed software but leaves the user configuration and Tailsc
 If you no longer want to keep your daemon configuration, remove it separately:
 
 ```sh
-rm -f "$HOME/.config/tailscale/tailscaled.defaults"
-rmdir "$HOME/.config/tailscale" 2>/dev/null || true
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults"
+rmdir "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale" 2>/dev/null || true
 ```
 
 ## Remove the local node state
@@ -68,13 +70,13 @@ The node state contains the local Tailscale identity and other persistent daemon
 For the default setup, remove the local state with:
 
 ```sh
-rm -rf "$HOME/.local/state/tailscale"
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/tailscale"
 ```
 
 If you configured host-specific state for a shared home directory, remove only the current host's state:
 
 ```sh
-rm -rf "$HOME/.local/state/tailscale/$(hostname)"
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/tailscale/$(hostname)"
 ```
 
 Do not remove the parent `~/.local/state/tailscale` directory in a shared-home setup unless you intend to delete the Tailscale state for every host stored there.

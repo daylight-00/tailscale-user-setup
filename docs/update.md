@@ -44,7 +44,15 @@ To return to the stable track, run the installer again without `TRACK=unstable`.
 
 For information about upstream release tracks, refer to [Install unstable Tailscale clients](https://tailscale.com/docs/install/unstable).
 
+## Changing XDG paths
+
+Keep the same login environment for updates. Older installations used fixed paths even when XDG variables were set. The installer stops if it finds the default state directory or defaults file and its new destination is missing. It does not move or merge files.
+
+Before switching paths, stop and disable the old service on all affected hosts. Move its state and configuration securely to the new locations, including any unit drop-ins. Keep a single active copy of each node identity. Update older shared-home drop-ins to use the [current paths](install.md#use-a-shared-home-directory). Set the new paths for the shell and user manager, then rerun the installer. Verify the node identity before removing obsolete files.
+
 ## What the installer updates
+
+Paths below show the [XDG defaults](user-setup.md#xdg-aligned-paths).
 
 The installer manages these files:
 
