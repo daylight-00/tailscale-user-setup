@@ -32,8 +32,9 @@ set -eu
 case "$2" in
     */tailscale_*.tgz.sha256) sha256sum "$FIXTURES/package.tgz" > "$4" ;;
     */tailscale_*.tgz) cp "$FIXTURES/package.tgz" "$4" ;;
-    */main/*)
-        path=${2#*/main/}
+    */"${EXPECTED_REF:-main}"/*)
+        path=${2#*/"${EXPECTED_REF:-main}"/}
+        echo "$path" >> "$FIXTURES/downloads"
         if [ "$path" = "${FAIL_DOWNLOAD:-}" ]; then
             echo partial > "$4"
             exit 1
@@ -200,4 +201,26 @@ for profile in setgid group-private group-shared; do
     unit="$HOME/.config/systemd/user/tailscaled.service"
     grep -Fq -- '--statedir=%h/.local/state/tailscale' "$unit"
     grep -Fq 'TS_LOGS_DIR=%h/.local/state/tailscale' "$unit"
+done
+
+# Both release entry points must fetch files at the exact commit, even
+# when the downloaded script is saved alongside another local checkout.
+sh .github/scripts/build-release.sh "$work/release"
+(cd "$work/release" && sha256sum -c install.sh.sha256)
+export EXPECTED_REF
+EXPECTED_REF=$(git rev-parse HEAD)
+mkdir "$work/release/systemd"
+echo unrelated > "$work/release/systemd/tailscaled.service"
+for invocation in file stdin; do
+    export HOME="$work/release-$invocation"
+    export PATH="$work/bin:$HOME/.local/bin:$PATH"
+    mkdir "$HOME"
+    : > "$work/downloads"
+    if [ "$invocation" = file ]; then
+        sh "$work/release/install.sh"
+    else
+        sh < "$work/release/install.sh"
+    fi
+    test "$(wc -l < "$work/downloads")" -eq 5
+    cmp systemd/tailscaled.service "$HOME/.config/systemd/user/tailscaled.service"
 done

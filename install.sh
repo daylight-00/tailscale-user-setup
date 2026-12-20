@@ -11,7 +11,8 @@ umask 077
 REPO="daylight-00/tailscale-user-setup"
 TRACK="${TRACK:-stable}"
 TAILSCALE_VERSION="${TAILSCALE_VERSION:-}"
-RAW_BASE="https://raw.githubusercontent.com/$REPO/main"
+SETUP_REF=main
+RAW_BASE="https://raw.githubusercontent.com/$REPO/$SETUP_REF"
 PKGS_BASE="https://pkgs.tailscale.com/$TRACK"
 
 say() {
@@ -135,6 +136,8 @@ warn_system_daemon() {
 
 find_local_repo() {
     LOCAL_REPO=""
+    # Release assets always use their own revision, even inside a checkout.
+    [ "$SETUP_REF" = main ] || return 0
 
     case "$0" in
         */*)
