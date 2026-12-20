@@ -9,7 +9,7 @@ Tailscale User Setup does not maintain its own version manager or versioned inst
 Run the installer again:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh | sh
+curl -fsSL https://github.com/daylight-00/tailscale-user-setup/releases/latest/download/install.sh | sh
 ```
 
 The installer verifies the stable binary archive and stages the setup files before replacing any installed files. If a download fails, the existing installation stays in place. After a successful update, the installer restarts the user daemon.
@@ -20,12 +20,16 @@ Check the installed Tailscale version:
 tailscale version
 ```
 
-## Update to a specific version
+## Pin a setup release
+
+The default command updates both the setup and the upstream binaries. Follow [Pin the setup version](install.md#pin-the-setup-version) to select them independently. To update only the setup, specify your current upstream version with `TAILSCALE_VERSION`.
+
+## Update to a specific Tailscale version
 
 Set `TAILSCALE_VERSION` to select an upstream Tailscale version explicitly:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh \
+curl -fsSL https://github.com/daylight-00/tailscale-user-setup/releases/latest/download/install.sh \
   | TAILSCALE_VERSION=1.102.3 sh
 ```
 
@@ -36,7 +40,7 @@ The same mechanism can be used to install an older version if you need to roll b
 To install the latest upstream unstable build:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh \
+curl -fsSL https://github.com/daylight-00/tailscale-user-setup/releases/latest/download/install.sh \
   | TRACK=unstable sh
 ```
 

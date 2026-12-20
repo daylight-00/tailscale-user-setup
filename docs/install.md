@@ -29,7 +29,7 @@ Use trusted installation paths. Anyone able to replace entries in a parent direc
 Run the installer as your normal user. Do not use `sudo`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh | sh
+curl -fsSL https://github.com/daylight-00/tailscale-user-setup/releases/latest/download/install.sh | sh
 ```
 
 The installer downloads the latest stable Tailscale static binaries from the official Tailscale package server, verifies the published SHA-256 checksum, installs the user setup files, and starts `tailscaled.service` with the systemd user manager.
@@ -42,12 +42,26 @@ tailscale up
 
 The command prints an authentication URL. Open the URL and authenticate the device. For more information about joining a tailnet, refer to the [Tailscale Linux installation guide](https://tailscale.com/docs/install/linux).
 
+### Pin the setup version
+
+Starting with v0.2.0, each [release](https://github.com/daylight-00/tailscale-user-setup/releases) includes an installer that downloads the wrapper and systemd files from that exact commit. To verify the download and pin both versions, run these commands in an empty directory.
+
+```sh
+base=https://github.com/daylight-00/tailscale-user-setup/releases/download/v0.2.0
+curl -fsSLO "$base/install.sh" &&
+  curl -fsSLO "$base/install.sh.sha256" &&
+  sha256sum -c install.sh.sha256 &&
+  TAILSCALE_VERSION=1.106.6 sh ./install.sh
+```
+
+Omit `TAILSCALE_VERSION` for the latest stable Tailscale binaries. To try development changes, run `sh ./install.sh` from a checkout of `main`. Use an extracted source archive for v0.1.0.
+
 ### Install a specific Tailscale version
 
 Set `TAILSCALE_VERSION` to install a specific upstream Tailscale version:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh \
+curl -fsSL https://github.com/daylight-00/tailscale-user-setup/releases/latest/download/install.sh \
   | TAILSCALE_VERSION=1.102.3 sh
 ```
 
@@ -58,7 +72,7 @@ The version selects the official Tailscale binary payload only. Tailscale User S
 The stable track is used by default. To install the latest unstable Tailscale build:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh \
+curl -fsSL https://github.com/daylight-00/tailscale-user-setup/releases/latest/download/install.sh \
   | TRACK=unstable sh
 ```
 
@@ -253,7 +267,7 @@ The wrapper points the normal `tailscale` CLI at the per-user LocalAPI socket.
 
 ```sh
 curl -fsSL \
-  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/bin/tailscale \
+  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.0/bin/tailscale \
   -o "$HOME/.local/bin/tailscale"
 chmod 0755 "$HOME/.local/bin/tailscale"
 ```
@@ -262,7 +276,7 @@ chmod 0755 "$HOME/.local/bin/tailscale"
 
 ```sh
 curl -fsSL \
-  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/systemd/tailscaled.defaults \
+  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.0/systemd/tailscaled.defaults \
   -o "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults"
 chmod 0600 "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults"
 ```
@@ -278,7 +292,7 @@ for file in \
   tailscale-online.target
 do
   curl -fsSL \
-    "https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/systemd/$file" \
+    "https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.0/systemd/$file" \
     -o "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$file"
 done
 ```

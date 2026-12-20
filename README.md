@@ -13,7 +13,7 @@ For custom XDG paths or a shared host, read the [installation requirements and n
 Run the installer as your normal user. Do not use `sudo`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/main/install.sh | sh
+curl -fsSL https://github.com/daylight-00/tailscale-user-setup/releases/latest/download/install.sh | sh
 ```
 
 Then connect the device to your tailnet:
