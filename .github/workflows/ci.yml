@@ -31,16 +31,19 @@ jobs:
 
       - name: Verify systemd units
         run: |
+          export HOME="$RUNNER_TEMP/unit-home"
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/runtime"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/custom config"
+          export XDG_STATE_HOME="$RUNNER_TEMP/custom state"
+          umask 077
           mkdir -p \
             "$XDG_RUNTIME_DIR" \
-            "$HOME/.local/share/tailscale" \
             "$HOME/.local/bin" \
-            "$HOME/.config/tailscale"
+            "$XDG_CONFIG_HOME/tailscale"
 
-          ln -s /usr/bin/true "$HOME/.local/share/tailscale/tailscaled"
+          ln -s /usr/bin/true "$HOME/.local/bin/tailscaled"
           ln -s /usr/bin/true "$HOME/.local/bin/tailscale"
-          cp systemd/tailscaled.defaults "$HOME/.config/tailscale/tailscaled.defaults"
+          cp systemd/tailscaled.defaults "$XDG_CONFIG_HOME/tailscale/tailscaled.defaults"
 
           systemd-analyze --user verify \
             systemd/tailscaled.service \

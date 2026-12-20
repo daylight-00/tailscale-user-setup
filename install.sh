@@ -6,6 +6,7 @@
 #   TAILSCALE_VERSION=1.102.3       Pin the upstream Tailscale version
 
 set -eu
+umask 077
 
 REPO="daylight-00/tailscale-user-setup"
 TRACK="${TRACK:-stable}"
@@ -42,6 +43,9 @@ fetch() {
 }
 
 cleanup() {
+    if [ -n "${TEMP_FILE:-}" ]; then
+        rm -f "$TEMP_FILE"
+    fi
     if [ -n "${TMP_DIR:-}" ] && [ -d "$TMP_DIR" ]; then
         rm -rf "$TMP_DIR"
     fi
@@ -50,13 +54,45 @@ cleanup() {
     fi
 }
 
+# XDG base directories must be absolute. Ignore relative values.
+xdg_path() {
+    case "$1" in
+        /*) printf '%s\n' "$1" | sed 's:/\{1,\}$::' ;;
+        *) printf '%s\n' "$2" ;;
+    esac
+}
+
 init_paths() {
-    DATA_DIR="$HOME/.local/share/tailscale"
+    DATA_DIR=$(xdg_path "${XDG_DATA_HOME:-}" "$HOME/.local/share")/tailscale
     BIN_DIR="$HOME/.local/bin"
-    STATE_DIR="$HOME/.local/state/tailscale"
-    CONFIG_DIR="$HOME/.config/tailscale"
-    UNIT_DIR="$HOME/.config/systemd/user"
+    STATE_DIR=$(xdg_path "${XDG_STATE_HOME:-}" "$HOME/.local/state")/tailscale
+    config_home=$(xdg_path "${XDG_CONFIG_HOME:-}" "$HOME/.config")
+    CONFIG_DIR="$config_home/tailscale"
+    UNIT_DIR="$config_home/systemd/user"
     DEFAULTS_FILE="$CONFIG_DIR/tailscaled.defaults"
+
+    # Never silently start a fresh node or discard settings on an XDG upgrade.
+    old_state="$HOME/.local/state/tailscale"
+    if [ "$STATE_DIR" != "$old_state" ] && [ -d "$old_state" ]; then
+        if [ ! -d "$STATE_DIR" ] ||
+            { [ -f "$old_state/tailscaled.state" ] && [ ! -f "$STATE_DIR/tailscaled.state" ]; }; then
+            die "existing state in $old_state; migrate it before changing XDG_STATE_HOME"
+        fi
+    fi
+    if [ "$config_home" != "$HOME/.config" ] &&
+        [ -f "$HOME/.config/tailscale/tailscaled.defaults" ] && [ ! -f "$DEFAULTS_FILE" ]; then
+        die "migrate the existing defaults before changing XDG_CONFIG_HOME"
+    fi
+}
+
+prepare_directories() {
+    # Respect existing shared paths. Only the node state needs a forced mode.
+    mkdir -p "$BIN_DIR" "$UNIT_DIR"
+    # Only the leaf directories belong to this setup.
+    # shellcheck disable=SC2174
+    mkdir -p -m 0700 "$DATA_DIR" "$CONFIG_DIR" "$STATE_DIR"
+    [ ! -L "$STATE_DIR" ] || die "refusing symlink state directory: $STATE_DIR"
+    chmod 0700 "$STATE_DIR"
 }
 
 detect_arch() {
@@ -79,6 +115,7 @@ check_environment() {
     [ "$(uname -s)" = Linux ] || die "this installer supports Linux only"
     [ -n "${HOME:-}" ] || die "HOME is not set"
     [ -d "$HOME" ] || die "HOME does not exist: $HOME"
+    case "$HOME" in /*) ;; *) die "HOME must be absolute" ;; esac
     [ "$(id -u)" -ne 0 ] || die "run this installer as a regular user, not root"
 
     case "$TRACK" in
@@ -132,14 +169,32 @@ stage_project_file() {
     [ -s "$staged" ] || die "empty setup file: $source_path"
 }
 
+# Older user managers expand %S to the configuration directory. Keep the
+# default unit portable and render custom state paths only in the staged copy.
+configure_state_path() {
+    [ "$STATE_DIR" != "$HOME/.local/state/tailscale" ] || return 0
+    unit="$TMP_DIR/setup/systemd/tailscaled.service"
+    case "$STATE_DIR" in
+        *[[:cntrl:]]*) die "control characters in XDG_STATE_HOME" ;;
+    esac
+    # Escape unit quotes and specifiers, then sed replacement metacharacters.
+    path=$(printf '%s\n' "$STATE_DIR" | sed 's/["\\]/\\&/g; s/%/%%/g; s/[\\&|]/\\&/g')
+    # Only ExecStart performs dollar expansion.
+    arg=$(printf '%s\n' "$path" | sed 's/\$/$$/g')
+    sed -e "/^Environment=/s|%h/.local/state/tailscale|$path|" \
+        -e "/--statedir=/s|%h/.local/state/tailscale|$arg|" "$unit" > "$unit.new"
+    mv "$unit.new" "$unit"
+}
+
 install_project_file() {
     source_path=$1
     destination=$2
     mode=$3
-    temp="$destination.tmp.$$"
-    cp "$TMP_DIR/setup/$source_path" "$temp"
-    chmod "$mode" "$temp"
-    mv "$temp" "$destination"
+    TEMP_FILE=$(mktemp "$destination.tmp.XXXXXXXXXX")
+    cp "$TMP_DIR/setup/$source_path" "$TEMP_FILE"
+    chmod "$mode" "$TEMP_FILE"
+    mv -T "$TEMP_FILE" "$destination"
+    TEMP_FILE=""
 }
 
 resolve_version() {
@@ -188,15 +243,17 @@ install_binaries() {
     [ -f "$extract_dir/tailscale" ] || die "archive does not contain tailscale"
     [ -f "$extract_dir/tailscaled" ] || die "archive does not contain tailscaled"
 
-    mkdir -p "$DATA_DIR"
+    [ ! -L "$extract_dir/tailscale" ] && [ ! -L "$extract_dir/tailscaled" ] ||
+        die "expected regular binaries in the archive"
+    prepare_directories
     STAGE_DIR=$(mktemp -d "$DATA_DIR/.install.XXXXXXXXXX")
 
     cp "$extract_dir/tailscale" "$STAGE_DIR/tailscale"
     cp "$extract_dir/tailscaled" "$STAGE_DIR/tailscaled"
     chmod 0755 "$STAGE_DIR/tailscale" "$STAGE_DIR/tailscaled"
 
-    mv "$STAGE_DIR/tailscale" "$DATA_DIR/tailscale"
-    mv "$STAGE_DIR/tailscaled" "$DATA_DIR/tailscaled"
+    mv -T "$STAGE_DIR/tailscale" "$DATA_DIR/tailscale"
+    mv -T "$STAGE_DIR/tailscaled" "$DATA_DIR/tailscaled"
     rmdir "$STAGE_DIR"
     STAGE_DIR=""
 }
@@ -204,8 +261,8 @@ install_binaries() {
 setup_files() {
     # Use the same file list for staging and installation.
     "$1" bin/tailscale "$BIN_DIR/tailscale" 0755
-    if [ ! -e "$DEFAULTS_FILE" ]; then
-        "$1" systemd/tailscaled.defaults "$DEFAULTS_FILE" 0644
+    if [ ! -e "$DEFAULTS_FILE" ] && [ ! -L "$DEFAULTS_FILE" ]; then
+        "$1" systemd/tailscaled.defaults "$DEFAULTS_FILE" 0600
     fi
     "$1" systemd/tailscaled.service "$UNIT_DIR/tailscaled.service" 0644
     "$1" systemd/tailscale-wait-online.service "$UNIT_DIR/tailscale-wait-online.service" 0644
@@ -213,13 +270,15 @@ setup_files() {
 }
 
 install_setup_files() {
-    mkdir -p "$BIN_DIR" "$STATE_DIR" "$CONFIG_DIR" "$UNIT_DIR"
-    chmod 0700 "$STATE_DIR"
     if [ -e "$DEFAULTS_FILE" ]; then
         say "Preserving existing $DEFAULTS_FILE"
     fi
     setup_files install_project_file
-    ln -sfn ../share/tailscale/tailscaled "$BIN_DIR/tailscaled"
+    target="$DATA_DIR/tailscaled"
+    if [ "$DATA_DIR" = "$HOME/.local/share/tailscale" ]; then
+        target=../share/tailscale/tailscaled
+    fi
+    ln -sfT "$target" "$BIN_DIR/tailscaled"
 }
 
 check_path() {
@@ -259,6 +318,9 @@ Tailscale User Setup installer
 Installs the official Tailscale static binaries as a per-user Linux service.
 
 Environment variables:
+  XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME
+      Absolute base directories. Use the same paths in the systemd user manager.
+
   TRACK=stable|unstable
       Tailscale release track. Default: stable.
 
@@ -309,17 +371,26 @@ main() {
 
     TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/tailscale-user-setup.XXXXXXXXXX")
     STAGE_DIR=""
+    TEMP_FILE=""
     trap cleanup 0
     trap 'exit 1' HUP INT TERM
 
     resolve_version
+    case "$VERSION" in
+        *[!a-zA-Z0-9.+-]*) die "invalid Tailscale version: $VERSION" ;;
+    esac
     download_tailscale
     # A failed setup download must leave the running installation intact.
     setup_files stage_project_file
+    configure_state_path
     install_binaries
     install_setup_files
 
     systemctl --user daemon-reload
+    # The manager may have been started with different XDG settings.
+    loaded=$(systemctl --user show tailscaled.service -p FragmentPath --value)
+    [ "$loaded" = "$UNIT_DIR/tailscaled.service" ] ||
+        die "systemd did not load $UNIT_DIR/tailscaled.service; check XDG_CONFIG_HOME"
     systemctl --user enable --quiet tailscaled.service
     systemctl --user restart tailscaled.service ||
         die "tailscaled.service failed; inspect it with: journalctl --user -u tailscaled.service"

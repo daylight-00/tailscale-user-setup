@@ -1,6 +1,22 @@
 #!/bin/sh
+set -eu
 
-runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-exec "$HOME/.local/share/tailscale/tailscale" \
+case "${XDG_DATA_HOME:-}" in
+    /*) data_home=$XDG_DATA_HOME ;;
+    *) data_home="$HOME/.local/share" ;;
+esac
+
+uid=$(id -u)
+runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$uid}"
+case "$runtime_dir" in
+    /*) ;;
+    *) echo "XDG_RUNTIME_DIR must be absolute" >&2; exit 1 ;;
+esac
+if [ ! -d "$runtime_dir" ] || [ "$(stat -Lc %u:%a "$runtime_dir")" != "$uid:700" ]; then
+    echo "Expected a user-owned runtime directory with mode 0700: $runtime_dir" >&2
+    exit 1
+fi
+
+exec "$data_home/tailscale/tailscale" \
     --socket="$runtime_dir/tailscale/tailscaled.sock" \
     "$@"

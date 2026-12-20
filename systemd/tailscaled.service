@@ -3,17 +3,17 @@ Description=Tailscale node agent
 Documentation=https://tailscale.com/docs/
 
 [Service]
-EnvironmentFile=%h/.config/tailscale/tailscaled.defaults
-Environment=TS_LOGS_DIR=%h/.local/state/tailscale
+EnvironmentFile=%E/tailscale/tailscaled.defaults
+Environment="TS_LOGS_DIR=%h/.local/state/tailscale"
 
-ExecStart=%h/.local/share/tailscale/tailscaled \
+ExecStart=%h/.local/bin/tailscaled \
     --tun=userspace-networking \
-    --statedir=%h/.local/state/tailscale \
+    "--statedir=%h/.local/state/tailscale" \
     --socket=%t/tailscale/tailscaled.sock \
     --port=${PORT} \
     $FLAGS
 
-ExecStopPost=%h/.local/share/tailscale/tailscaled \
+ExecStopPost=%h/.local/bin/tailscaled \
     --cleanup \
     --tun=userspace-networking \
     --socket=%t/tailscale/tailscaled.sock
@@ -21,7 +21,9 @@ ExecStopPost=%h/.local/share/tailscale/tailscaled \
 Restart=on-failure
 
 RuntimeDirectory=tailscale
-RuntimeDirectoryMode=0755
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
 
 Type=notify
 

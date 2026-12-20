@@ -1,6 +1,8 @@
 #!/bin/sh
 # Exercise both invocation paths without network access or a user manager.
 set -eu
+umask 077
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR
 
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
@@ -13,6 +15,12 @@ cat > "$work/bin/systemctl" <<'SH'
 #!/bin/sh
 case "$*" in
     "--user show-environment") exit 0 ;;
+    "--user show tailscaled.service -p FragmentPath --value")
+        case "${XDG_CONFIG_HOME:-}" in
+            /*) base=$XDG_CONFIG_HOME ;;
+            *) base="$HOME/.config" ;;
+        esac
+        echo "${MANAGER_CONFIG:-$base}/systemd/user/tailscaled.service" ;;
     "is-active --quiet tailscaled.service") exit 3 ;;
     *) echo "$*" >> "$FIXTURES/service-actions" ;;
 esac
@@ -47,6 +55,8 @@ package() {
 
 package old
 sh ./install.sh
+test "$(readlink "$HOME/.local/bin/tailscaled")" = ../share/tailscale/tailscaled
+chmod 0644 "$HOME/.config/tailscale/tailscaled.defaults"
 echo custom > "$HOME/.config/tailscale/tailscaled.defaults"
 echo state > "$HOME/.local/state/tailscale/tailscaled.state"
 echo local > "$HOME/.config/systemd/user/tailscaled.service"
@@ -68,6 +78,126 @@ test "$(cat "$HOME/.local/bin/tailscaled")" = new
 test "$(cat "$HOME/.local/share/tailscale/tailscale")" = new
 test "$(cat "$HOME/.config/tailscale/tailscaled.defaults")" = custom
 test "$(cat "$HOME/.local/state/tailscale/tailscaled.state")" = state
+test "$(stat -c %a "$HOME/.config/tailscale/tailscaled.defaults")" = 644
 cmp systemd/tailscaled.service "$HOME/.config/systemd/user/tailscaled.service"
 cmp bin/tailscale "$HOME/.local/bin/tailscale"
 grep -qx -- '--user restart tailscaled.service' "$work/service-actions"
+
+expect_failure() {
+    if "$@" >"$work/out" 2>"$work/error"; then
+        echo "unexpected success: $*" >&2
+        exit 1
+    fi
+    test -s "$work/error"
+}
+
+# Changing only the shell environment must not silently replace the node.
+: > "$work/service-actions"
+expect_failure env XDG_STATE_HOME="$work/fresh" sh ./install.sh
+grep -q 'existing state' "$work/error"
+mkdir -p "$work/fresh/tailscale"
+expect_failure env XDG_STATE_HOME="$work/fresh" sh ./install.sh
+grep -q 'existing state' "$work/error"
+expect_failure env XDG_CONFIG_HOME="$work/fresh" sh ./install.sh
+grep -q 'existing defaults' "$work/error"
+expect_failure env MANAGER_CONFIG="$work/wrong" sh ./install.sh
+grep -q XDG_CONFIG_HOME "$work/error"
+if grep -q restart "$work/service-actions"; then exit 1; fi
+
+# A fresh installation under non-default XDG roots, including spaces.
+export HOME="$work/other home"
+export XDG_CONFIG_HOME="$work/custom config" XDG_DATA_HOME="$work/custom data"
+export XDG_STATE_HOME="$work/custom state & %H | \$HOME" XDG_RUNTIME_DIR="$work/run"
+mkdir "$HOME" "$XDG_RUNTIME_DIR"
+export PATH="$work/bin:$HOME/.local/bin:$PATH"
+(umask 000; sh < install.sh)
+for dir in "$XDG_CONFIG_HOME/tailscale" "$XDG_DATA_HOME/tailscale" "$XDG_STATE_HOME/tailscale"; do
+    test "$(stat -c %a "$dir")" = 700
+done
+defaults="$XDG_CONFIG_HOME/tailscale/tailscaled.defaults"
+test "$(stat -c %a "$defaults")" = 600
+test ! -e "$HOME/.config"
+test ! -e "$HOME/.local/share"
+test ! -e "$HOME/.local/state"
+test "$(readlink -f "$HOME/.local/bin/tailscaled")" = "$XDG_DATA_HOME/tailscale/tailscaled"
+unit="$XDG_CONFIG_HOME/systemd/user/tailscaled.service"
+grep -Fqx "Environment=\"TS_LOGS_DIR=$work/custom state & %%H | \$HOME/tailscale\"" "$unit"
+grep -Fq "\"--statedir=$work/custom state & %%H | \$\$HOME/tailscale\"" "$unit"
+
+cat > "$XDG_DATA_HOME/tailscale/tailscale" <<'SHIM'
+#!/bin/sh
+printf '%s\n' "$@"
+SHIM
+cli="$HOME/.local/bin/tailscale"
+"$cli" status "two words" > "$work/args"
+printf '%s\n' "--socket=$XDG_RUNTIME_DIR/tailscale/tailscaled.sock" status "two words" | cmp - "$work/args"
+chmod 0755 "$XDG_RUNTIME_DIR"
+expect_failure "$cli" status
+expect_failure env XDG_RUNTIME_DIR=relative "$cli" status
+chmod 0700 "$XDG_RUNTIME_DIR"
+
+# Preserve a user-managed defaults symlink and its target permissions.
+mv "$defaults" "$work/original"
+chmod 0644 "$work/original"
+ln -s "$work/original" "$defaults"
+sh ./install.sh
+test -L "$defaults"
+test "$(stat -c %a "$work/original")" = 644
+
+# Refuse to chmod a symlink target before replacing binaries or restarting.
+: > "$work/service-actions"
+package newer
+mkdir "$work/target"
+chmod 0755 "$work/target"
+mv "$XDG_STATE_HOME/tailscale" "$work/old-state"
+ln -s "$work/target" "$XDG_STATE_HOME/tailscale"
+expect_failure sh ./install.sh
+grep -q 'symlink state directory' "$work/error"
+test "$(stat -c %a "$work/target")" = 755
+test "$(cat "$HOME/.local/bin/tailscaled")" = new
+test ! -s "$work/service-actions"
+
+# Relative XDG paths are ignored, as required by the base directory spec.
+export HOME="$work/relative"
+export PATH="$work/bin:$HOME/.local/bin:$PATH"
+mkdir "$HOME"
+export XDG_DATA_HOME=relative XDG_STATE_HOME=relative XDG_CONFIG_HOME=relative
+sh ./install.sh
+test -d "$HOME/.local/state/tailscale"
+test -f "$HOME/.local/share/tailscale/tailscaled"
+test -f "$HOME/.config/tailscale/tailscaled.defaults"
+
+# Emulate existing shared-home layouts on old and new user managers.
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
+for profile in setgid group-private group-shared; do
+    export HOME="$work/$profile"
+    export PATH="$work/bin:$HOME/.local/bin:$PATH"
+    dropin="$HOME/.config/systemd/user/tailscaled.service.d/shared-home.conf"
+    state="$HOME/.local/state/tailscale"
+    mkdir -p "$HOME/.local/bin" "$HOME/.local/share/tailscale" "$state/master" \
+        "$HOME/.config/tailscale" "$(dirname "$dropin")"
+    chmod 0775 "$HOME/.local" "$HOME/.local/bin" "$HOME/.local/share" \
+        "$HOME/.local/share/tailscale" "$HOME/.config" "$HOME/.config/tailscale" \
+        "$HOME/.config/systemd" "$HOME/.config/systemd/user"
+    case "$profile" in
+        setgid) chmod 2775 "$HOME/.config"; chmod 2755 "$HOME/.local" ;;
+        group-private) chmod 0700 "$HOME/.config" ;;
+    esac
+    echo state > "$state/master/tailscaled.state"
+    printf '%s\n' '[Service]' 'Environment=TS_LOGS_DIR=%h/.local/state/tailscale/%H' > "$dropin"
+    cp "$dropin" "$work/dropin"
+    modes() {
+        stat -c %a "$HOME/.local" "$HOME/.local/bin" "$HOME/.local/share/tailscale" \
+            "$HOME/.config" "$HOME/.config/tailscale" "$HOME/.config/systemd/user"
+    }
+    before=$(modes)
+    (umask 002; sh ./install.sh) 2>"$work/messages"
+    test ! -s "$work/messages"
+    test "$before" = "$(modes)"
+    test "$(stat -c %a "$state")" = 700
+    test "$(cat "$state/master/tailscaled.state")" = state
+    cmp "$dropin" "$work/dropin"
+    unit="$HOME/.config/systemd/user/tailscaled.service"
+    grep -Fq -- '--statedir=%h/.local/state/tailscale' "$unit"
+    grep -Fq 'TS_LOGS_DIR=%h/.local/state/tailscale' "$unit"
+done

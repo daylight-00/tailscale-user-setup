@@ -7,5 +7,6 @@ PORT="41641"
 # Extra flags you might want to pass to tailscaled.
 FLAGS=""
 
+# Other local users can access this proxy on a shared network namespace.
 # Optional SOCKS5 proxy for userspace networking:
 # FLAGS="--socks5-server=localhost:1055"
