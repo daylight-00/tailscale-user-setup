@@ -117,15 +117,26 @@ check_environment() {
     [ -n "${HOME:-}" ] || die "HOME is not set"
     [ -d "$HOME" ] || die "HOME does not exist: $HOME"
     case "$HOME" in /*) ;; *) die "HOME must be absolute" ;; esac
-    [ "$(id -u)" -ne 0 ] || die "run this installer as a regular user, not root"
+    uid=$(id -u)
+    [ "$uid" -ne 0 ] || die "run this installer as a regular user, not root"
 
     case "$TRACK" in
         stable|unstable) ;;
         *) die "unsupported TRACK: $TRACK" ;;
     esac
 
-    systemctl --user show-environment >/dev/null 2>&1 ||
-        die "systemd user manager is unavailable"
+    # Portal shells can point XDG_RUNTIME_DIR at a job-specific scratch path.
+    if ! systemctl --user show-environment >/dev/null 2>&1; then
+        runtime_dir="/run/user/$uid"
+        [ "${XDG_RUNTIME_DIR:-}" != "$runtime_dir" ] ||
+            die "systemd user manager is unavailable"
+        if [ ! -d "$runtime_dir" ] || [ "$(stat -Lc %u:%a "$runtime_dir")" != "$uid:700" ]; then
+            die "systemd user manager is unavailable and no private runtime directory exists at $runtime_dir"
+        fi
+        export XDG_RUNTIME_DIR="$runtime_dir"
+        systemctl --user show-environment >/dev/null 2>&1 ||
+            die "systemd user manager is unavailable even with XDG_RUNTIME_DIR=$runtime_dir"
+    fi
 }
 
 warn_system_daemon() {
@@ -345,6 +356,7 @@ main() {
 
     need_cmd uname
     need_cmd id
+    need_cmd stat
     need_cmd systemctl
     need_cmd mkdir
     need_cmd dirname
@@ -409,7 +421,7 @@ main() {
     if [ "$LINGER_HINT" = 1 ]; then
         say ""
         # shellcheck disable=SC2016
-        say 'Tip: run `loginctl enable-linger "$USER"` to keep Tailscale running after logout.'
+        say 'Tip: run `loginctl enable-linger "$(id -un)"` to keep Tailscale running after logout.'
     fi
 
     say ""

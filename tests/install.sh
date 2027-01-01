@@ -14,7 +14,12 @@ mkdir -p "$HOME" "$TMPDIR" "$work/bin" "$work/package"
 cat > "$work/bin/systemctl" <<'SH'
 #!/bin/sh
 case "$*" in
-    "--user show-environment") exit 0 ;;
+    "--user show-environment")
+        if [ -n "${MANAGER_RUNTIME:-}" ]; then
+            printf '%s\n' "${XDG_RUNTIME_DIR:-unset}" >> "$FIXTURES/probes"
+            [ "${XDG_RUNTIME_DIR:-}" = "$MANAGER_RUNTIME" ] || exit 1
+        fi
+        exit 0 ;;
     "--user show tailscaled.service -p FragmentPath --value")
         case "${XDG_CONFIG_HOME:-}" in
             /*) base=$XDG_CONFIG_HOME ;;
@@ -22,7 +27,11 @@ case "$*" in
         esac
         echo "${MANAGER_CONFIG:-$base}/systemd/user/tailscaled.service" ;;
     "is-active --quiet tailscaled.service") exit 3 ;;
-    *) echo "$*" >> "$FIXTURES/service-actions" ;;
+    *)
+        if [ -n "${MANAGER_RUNTIME:-}" ]; then
+            [ "${XDG_RUNTIME_DIR:-}" = "$MANAGER_RUNTIME" ] || exit 1
+        fi
+        echo "$*" >> "$FIXTURES/service-actions" ;;
 esac
 SH
 cat > "$work/bin/curl" <<'SH'
@@ -129,13 +138,53 @@ cat > "$XDG_DATA_HOME/tailscale/tailscale" <<'SHIM'
 #!/bin/sh
 printf '%s\n' "$@"
 SHIM
-cli="$HOME/.local/bin/tailscale"
-"$cli" status "two words" > "$work/args"
-printf '%s\n' "--socket=$XDG_RUNTIME_DIR/tailscale/tailscaled.sock" status "two words" | cmp - "$work/args"
+# Substitute a private stand-in for /run/user so tests never see a real daemon.
+standard="$work/run-user/$(id -u)"
+mkdir -p "$standard/tailscale" "$XDG_RUNTIME_DIR/tailscale"
+cli="$work/cli"
+sed "s|/run/user/|$work/run-user/|g" "$HOME/.local/bin/tailscale" > "$cli"
+chmod +x "$cli"
+sed "s|/run/user/|$work/run-user/|g" install.sh > "$work/portal-install.sh"
+
+check_socket() {
+    "$cli" status "two words" > "$work/args"
+    printf '%s\n' "--socket=$1/tailscale/tailscaled.sock" status "two words" | cmp - "$work/args"
+}
+
+# A missing daemon or a regular file must not switch the selected path.
+check_socket "$XDG_RUNTIME_DIR"
 chmod 0755 "$XDG_RUNTIME_DIR"
 expect_failure "$cli" status
 expect_failure env XDG_RUNTIME_DIR=relative "$cli" status
 chmod 0700 "$XDG_RUNTIME_DIR"
+touch "$standard/tailscale/tailscaled.sock"
+check_socket "$XDG_RUNTIME_DIR"
+rm "$standard/tailscale/tailscaled.sock"
+bind_socket() {
+    python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1/tailscale/tailscaled.sock"
+}
+bind_socket "$standard"
+check_socket "$standard"
+(unset XDG_RUNTIME_DIR; check_socket "$standard")
+chmod 0755 "$standard"
+expect_failure "$cli" status
+expect_failure env MANAGER_RUNTIME="$standard" sh "$work/portal-install.sh"
+grep -q 'private runtime directory' "$work/error"
+chmod 0700 "$standard"
+bind_socket "$XDG_RUNTIME_DIR"
+check_socket "$XDG_RUNTIME_DIR"
+
+# A portal session retries once. Later systemctl calls must use the same path.
+: > "$work/probes"
+MANAGER_RUNTIME="$standard" sh "$work/portal-install.sh"
+printf '%s\n' "$XDG_RUNTIME_DIR" "$standard" | cmp - "$work/probes"
+: > "$work/probes"
+MANAGER_RUNTIME="$XDG_RUNTIME_DIR" sh "$work/portal-install.sh"
+printf '%s\n' "$XDG_RUNTIME_DIR" | cmp - "$work/probes"
+: > "$work/service-actions"
+expect_failure env MANAGER_RUNTIME="$work/missing" sh "$work/portal-install.sh"
+grep -q 'systemd user manager is unavailable' "$work/error"
+test ! -s "$work/service-actions"
 
 # Preserve a user-managed defaults symlink and its target permissions.
 mv "$defaults" "$work/original"

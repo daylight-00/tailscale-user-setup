@@ -47,7 +47,7 @@ The command prints an authentication URL. Open the URL and authenticate the devi
 Starting with v0.2.0, each [release](https://github.com/daylight-00/tailscale-user-setup/releases) includes an installer that downloads the wrapper and systemd files from that exact commit. To verify the download and pin both versions, run these commands in an empty directory.
 
 ```sh
-base=https://github.com/daylight-00/tailscale-user-setup/releases/download/v0.2.0
+base=https://github.com/daylight-00/tailscale-user-setup/releases/download/v0.2.1
 curl -fsSLO "$base/install.sh" &&
   curl -fsSLO "$base/install.sh.sha256" &&
   sha256sum -c install.sh.sha256 &&
@@ -106,12 +106,24 @@ tailscale status
 
 Because this setup uses userspace networking, no Tailscale network interface is created in the Linux kernel. Use `tailscale ping` rather than the system `ping` command when testing a tailnet destination from this host.
 
+## Portal sessions
+
+Some cluster portals set `XDG_RUNTIME_DIR` to a job-specific scratch directory. If the user manager is unreachable, the installer retries with `/run/user/$UID` when that directory belongs to the current user and has mode `0700`. The CLI also checks there if the configured runtime directory has no Tailscale socket. Neither command changes your shell environment or sets a D-Bus address.
+
+For manual service commands, limit the override to that command:
+
+```sh
+XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user status tailscaled.service
+```
+
+If the command still fails, check that your account has a running systemd user manager on this host. The installer does not create a session or enable lingering.
+
 ## Keep Tailscale running after logout
 
 A systemd user manager can stop after the user's last login session ends. If you want Tailscale to remain running while you are logged out, enable lingering for your account:
 
 ```sh
-loginctl enable-linger "$USER"
+loginctl enable-linger "$(id -un)"
 ```
 
 Whether an unprivileged user can enable lingering depends on the system policy. If the command is not permitted, ask the system administrator to enable lingering for your account.
@@ -267,7 +279,7 @@ The wrapper points the normal `tailscale` CLI at the per-user LocalAPI socket.
 
 ```sh
 curl -fsSL \
-  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.0/bin/tailscale \
+  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.1/bin/tailscale \
   -o "$HOME/.local/bin/tailscale"
 chmod 0755 "$HOME/.local/bin/tailscale"
 ```
@@ -276,7 +288,7 @@ chmod 0755 "$HOME/.local/bin/tailscale"
 
 ```sh
 curl -fsSL \
-  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.0/systemd/tailscaled.defaults \
+  https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.1/systemd/tailscaled.defaults \
   -o "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults"
 chmod 0600 "${XDG_CONFIG_HOME:-$HOME/.config}/tailscale/tailscaled.defaults"
 ```
@@ -292,7 +304,7 @@ for file in \
   tailscale-online.target
 do
   curl -fsSL \
-    "https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.0/systemd/$file" \
+    "https://raw.githubusercontent.com/daylight-00/tailscale-user-setup/v0.2.1/systemd/$file" \
     -o "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$file"
 done
 ```

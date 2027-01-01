@@ -7,16 +7,25 @@ case "${XDG_DATA_HOME:-}" in
 esac
 
 uid=$(id -u)
-runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$uid}"
+standard_dir="/run/user/$uid"
+runtime_dir="${XDG_RUNTIME_DIR:-$standard_dir}"
+socket=tailscale/tailscaled.sock
 case "$runtime_dir" in
     /*) ;;
     *) echo "XDG_RUNTIME_DIR must be absolute" >&2; exit 1 ;;
 esac
+
+# Keep a working portal socket in preference to the standard user socket.
+if [ "$runtime_dir" != "$standard_dir" ] && [ ! -S "$runtime_dir/$socket" ] &&
+    [ -S "$standard_dir/$socket" ]; then
+    runtime_dir=$standard_dir
+fi
+
 if [ ! -d "$runtime_dir" ] || [ "$(stat -Lc %u:%a "$runtime_dir")" != "$uid:700" ]; then
     echo "Expected a user-owned runtime directory with mode 0700: $runtime_dir" >&2
     exit 1
 fi
 
 exec "$data_home/tailscale/tailscale" \
-    --socket="$runtime_dir/tailscale/tailscaled.sock" \
+    --socket="$runtime_dir/$socket" \
     "$@"

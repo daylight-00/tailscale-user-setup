@@ -73,7 +73,7 @@ The installer uses the [XDG base directory defaults](https://specifications.free
 | `XDG_STATE_HOME` | `~/.local/state` | `tailscale/` with node identity and log policy |
 | `XDG_RUNTIME_DIR` | usually `/run/user/$UID` | `tailscale/tailscaled.sock` |
 
-Commands stay in `~/.local/bin`. The daemon command links to the installed binary. The CLI wrapper selects the binary under the current data home and checks that the runtime directory is absolute, owned by the caller and mode `0700`. It falls back to `/run/user/$UID` only when the variable is unset or empty.
+Commands stay in `~/.local/bin`. The daemon command links to the installed binary. The CLI wrapper selects the binary under the current data home and checks that the runtime directory is absolute, owned by the caller and mode `0700`. It uses `/run/user/$UID` when the variable is unset or empty. If a portal sets a different absolute runtime path, the wrapper prefers its Tailscale socket and uses the standard path only when the configured socket is absent and the standard socket exists. See [portal sessions](install.md#portal-sessions).
 
 The unit uses [systemd user specifiers](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#Specifiers) `%E` for configuration and `%t` for runtime. The default state path is `%h/.local/state/tailscale` because older user managers resolve `%S` to the configuration directory. For a custom state home the installer writes the absolute path into the installed unit. See [installation requirements](install.md#before-you-begin) before changing paths.
 
